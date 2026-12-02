@@ -2,6 +2,8 @@
 import { useState } from "react";
 
 const PURPOSES = ["Software", "Marketing", "Finance", "Design", "General"];
+const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+const SUPABASE_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 
 export default function Home() {
   const [fileName, setFileName] = useState("");
@@ -9,6 +11,9 @@ export default function Home() {
   const [purpose, setPurpose] = useState("Software");
   const [showPopup, setShowPopup] = useState(false);
   const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [isLogged, setIsLogged] = useState(false);
   const [result, setResult] = useState<any>(null);
   const [drag, setDrag] = useState(false);
@@ -27,9 +32,47 @@ export default function Home() {
     runCheck();
   };
 
-  const register = () => {
+  const sendCode = async () => {
     if (!email.includes("@") || !email.includes(".")) { alert("Please enter a valid email"); return; }
-    setIsLogged(true); setShowPopup(false); setTimeout(runCheck, 200);
+    setLoading(true);
+    try {
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/otp`, {
+        method: "POST",
+        headers: {
+          "apikey": SUPABASE_KEY,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ email, create_user: true }),
+      });
+      if (!res.ok) throw new Error("Failed to send");
+      setCodeSent(true);
+      alert("Code sent! Check your email (also check Spam)");
+    } catch {
+      alert("Could not send code. Check your Supabase keys in Vercel and Redeploy.");
+    }
+    setLoading(false);
+  };
+
+  const verifyCode = async () => {
+    if (code.length < 6) { alert("Enter the 6-digit code"); return; }
+    setLoading(true);
+    try {
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/verify`, {
+        method: "POST",
+        headers: {
+          "apikey": SUPABASE_KEY,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ email, token: code, type: "email" }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.msg || "Wrong code");
+      setIsLogged(true); setShowPopup(false); setCodeSent(false); setCode("");
+      setTimeout(runCheck, 200);
+    } catch {
+      alert("Wrong code, try again");
+    }
+    setLoading(false);
   };
 
   const runCheck = () => {
@@ -98,9 +141,20 @@ export default function Home() {
             <div className="popup-icon">✦</div>
             <h2>Sign up to see your result</h2>
             <p>Create a free account to unlock your full resume score and personalized fixes.</p>
-            <label>Your email</label>
-            <input type="email" placeholder="you@example.com" value={email} onChange={e => setEmail(e.target.value)} />
-            <button className="popup-btn" onClick={register}>Continue - It's Free →</button>
+            {!codeSent ? (
+              <>
+                <label>Your email</label>
+                <input type="email" placeholder="you@example.com" value={email} onChange={e => setEmail(e.target.value)} />
+                <button className="popup-btn" onClick={sendCode} disabled={loading}>{loading ? "Sending..." : "Send Verification Code →"}</button>
+              </>
+            ) : (
+              <>
+                <label>Code sent to {email}</label>
+                <input type="text" placeholder="Enter 6-digit code" value={code} onChange={e => setCode(e.target.value)} maxLength={6} />
+                <button className="popup-btn" onClick={verifyCode} disabled={loading}>{loading ? "Checking..." : "Verify & See Result →"}</button>
+                <button className="popup-btn" style={{ background: "transparent", color: "#666", marginTop: 8 }} onClick={() => setCodeSent(false)}>Change email</button>
+              </>
+            )}
             <span className="popup-small">By continuing you agree to our Terms. No spam, ever.</span>
             <div className="popup-benefits">✓ Full score breakdown<br />✓ Save your history<br />✓ Unlimited checks</div>
           </div>
