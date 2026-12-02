@@ -10,13 +10,18 @@ export default function Home() {
   const [text, setText] = useState("");
   const [purpose, setPurpose] = useState("Software");
   const [showPopup, setShowPopup] = useState(false);
-  const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
-  const [codeSent, setCodeSent] = useState(false);
-  const [loading, setLoading] = useState(false);
   const [isLogged, setIsLogged] = useState(false);
   const [result, setResult] = useState<any>(null);
   const [drag, setDrag] = useState(false);
+
+  const [mode, setMode] = useState<"signup" | "login">("signup");
+  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [displayName, setDisplayName] = useState("");
 
   const handleFile = async (f: File | undefined) => {
     if (!f) return;
@@ -32,23 +37,25 @@ export default function Home() {
     runCheck();
   };
 
-  const sendCode = async () => {
-    if (!email.includes("@") || !email.includes(".")) { alert("Please enter a valid email"); return; }
+  const headers = { "apikey": SUPABASE_KEY, "Content-Type": "application/json" };
+
+  const handleSignup = async () => {
+    if (!username.trim()) { alert("Enter a username"); return; }
+    if (!email.includes("@")) { alert("Enter a valid email"); return; }
+    if (password.length < 6) { alert("Password must be at least 6 characters"); return; }
     setLoading(true);
     try {
-      const res = await fetch(`${SUPABASE_URL}/auth/v1/otp`, {
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
         method: "POST",
-        headers: {
-          "apikey": SUPABASE_KEY,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ email, create_user: true }),
+        headers,
+        body: JSON.stringify({ email, password, data: { username } }),
       });
-      if (!res.ok) throw new Error("Failed to send");
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.msg || data.message || "Signup failed");
       setCodeSent(true);
-      alert("Code sent! Check your email (also check Spam)");
-    } catch {
-      alert("Could not send code. Check your Supabase keys in Vercel and Redeploy.");
+      alert("Verification code sent to your email! Check Spam too.");
+    } catch (e: any) {
+      alert(e.message || "Signup failed");
     }
     setLoading(false);
   };
@@ -59,18 +66,44 @@ export default function Home() {
     try {
       const res = await fetch(`${SUPABASE_URL}/auth/v1/verify`, {
         method: "POST",
-        headers: {
-          "apikey": SUPABASE_KEY,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ email, token: code, type: "email" }),
+        headers,
+        body: JSON.stringify({ email, token: code, type: "signup" }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.msg || "Wrong code");
+      setDisplayName(username || email);
       setIsLogged(true); setShowPopup(false); setCodeSent(false); setCode("");
       setTimeout(runCheck, 200);
     } catch {
       alert("Wrong code, try again");
+    }
+    setLoading(false);
+  };
+
+  const handleLogin = async () => {
+    if (!username.trim()) { alert("Enter your username"); return; }
+    if (!email.includes("@")) { alert("Enter a valid email"); return; }
+    if (!password) { alert("Enter your password"); return; }
+    setLoading(true);
+    try {
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error_description || "Wrong email or password");
+      const savedUsername = data.user?.user_metadata?.username;
+      if (savedUsername && savedUsername !== username.trim()) {
+        alert(`Username doesn't match this account. You signed up as: ${savedUsername}`);
+        setLoading(false);
+        return;
+      }
+      setDisplayName(username.trim());
+      setIsLogged(true); setShowPopup(false);
+      setTimeout(runCheck, 200);
+    } catch (e: any) {
+      alert(e.message || "Login failed. If you didn't verify your email yet, sign up again.");
     }
     setLoading(false);
   };
@@ -105,7 +138,7 @@ export default function Home() {
     <div className="page">
       <header>
         <div className="logo"><span className="logo-icon">✓</span> ResumeCheck</div>
-        <div className="header-links"><span>Tools</span><span>Blog</span><span>Pricing</span>{isLogged ? <span className="user-badge">{email}</span> : <button className="login-btn" onClick={() => setShowPopup(true)}>Log in</button>}</div>
+        <div className="header-links"><span>Tools</span><span>Blog</span><span>Pricing</span>{isLogged ? <span className="user-badge">{displayName}</span> : <button className="login-btn" onClick={() => { setMode("login"); setShowPopup(true); }}>Log in</button>}</div>
       </header>
       <main>
         <h1>Check Your Resume <span>for Free</span></h1>
@@ -139,20 +172,44 @@ export default function Home() {
           <div className="popup" onClick={e => e.stopPropagation()}>
             <button className="close" onClick={() => setShowPopup(false)}>✕</button>
             <div className="popup-icon">✦</div>
-            <h2>Sign up to see your result</h2>
-            <p>Create a free account to unlock your full resume score and personalized fixes.</p>
-            {!codeSent ? (
+            {!codeSent && (
+              <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+                <button onClick={() => setMode("signup")} className="popup-btn" style={{ flex: 1, background: mode === "signup" ? "#111" : "#eee", color: mode === "signup" ? "#fff" : "#111" }}>Sign Up</button>
+                <button onClick={() => setMode("login")} className="popup-btn" style={{ flex: 1, background: mode === "login" ? "#111" : "#eee", color: mode === "login" ? "#fff" : "#111" }}>Log In</button>
+              </div>
+            )}
+            {codeSent ? (
               <>
-                <label>Your email</label>
+                <h2>Verify your email</h2>
+                <p>We sent a 6-digit code to {email}</p>
+                <label>Verification code</label>
+                <input type="text" placeholder="Enter 6-digit code" value={code} onChange={e => setCode(e.target.value)} maxLength={6} />
+                <button className="popup-btn" onClick={verifyCode} disabled={loading}>{loading ? "Checking..." : "Verify & Continue →"}</button>
+                <button className="popup-btn" style={{ background: "transparent", color: "#666", marginTop: 8 }} onClick={() => setCodeSent(false)}>Back</button>
+              </>
+            ) : mode === "signup" ? (
+              <>
+                <h2>Create your free account</h2>
+                <p>Unlock your full resume score and personalized fixes.</p>
+                <label>Username *</label>
+                <input type="text" placeholder="e.g. david_cohen" value={username} onChange={e => setUsername(e.target.value)} />
+                <label>Your email *</label>
                 <input type="email" placeholder="you@example.com" value={email} onChange={e => setEmail(e.target.value)} />
-                <button className="popup-btn" onClick={sendCode} disabled={loading}>{loading ? "Sending..." : "Send Verification Code →"}</button>
+                <label>Password *</label>
+                <input type="password" placeholder="At least 6 characters" value={password} onChange={e => setPassword(e.target.value)} />
+                <button className="popup-btn" onClick={handleSignup} disabled={loading}>{loading ? "Creating..." : "Sign Up - It's Free →"}</button>
               </>
             ) : (
               <>
-                <label>Code sent to {email}</label>
-                <input type="text" placeholder="Enter 6-digit code" value={code} onChange={e => setCode(e.target.value)} maxLength={6} />
-                <button className="popup-btn" onClick={verifyCode} disabled={loading}>{loading ? "Checking..." : "Verify & See Result →"}</button>
-                <button className="popup-btn" style={{ background: "transparent", color: "#666", marginTop: 8 }} onClick={() => setCodeSent(false)}>Change email</button>
+                <h2>Welcome back</h2>
+                <p>Log in to continue checking resumes.</p>
+                <label>Username *</label>
+                <input type="text" placeholder="Your username" value={username} onChange={e => setUsername(e.target.value)} />
+                <label>Your email *</label>
+                <input type="email" placeholder="you@example.com" value={email} onChange={e => setEmail(e.target.value)} />
+                <label>Password *</label>
+                <input type="password" placeholder="Your password" value={password} onChange={e => setPassword(e.target.value)} />
+                <button className="popup-btn" onClick={handleLogin} disabled={loading}>{loading ? "Logging in..." : "Log In →"}</button>
               </>
             )}
             <span className="popup-small">By continuing you agree to our Terms. No spam, ever.</span>
